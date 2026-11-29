@@ -524,6 +524,15 @@ $("alertBtn").addEventListener("click", () => {
   renderAlertBtn();
   renderAll();
 });
+// สวิตช์: จะนับรายรับระหว่างเดือนเข้าไปในการเทียบงบหรือไม่ (ค่าเริ่มต้นนับ, จำค่าไว้ในเครื่อง)
+let countExtra = true;
+try { countExtra = localStorage.getItem(KEY + "-incomecount") !== "off"; } catch (e) {}
+$("budgetOverview").addEventListener("click", e => {
+  if (!e.target || e.target.id !== "incToggle") return;
+  countExtra = !countExtra;
+  try { localStorage.setItem(KEY + "-incomecount", countExtra ? "on" : "off"); } catch (err) {}
+  renderAll();
+});
 // ย้ายชื่อผู้ใช้และส่วนแก้ไขโปรไฟล์เข้าไปอยู่ในเมนูสามขีด
 $("menuPanel").prepend($("userName"));
 $("modalBody").appendChild($("photoPanel"));
@@ -1105,13 +1114,18 @@ function renderAll() {
     // สรุปงบที่ตั้งไว้
     const total = budgetSum(goal.cats);
     const start = goal.income || 0;
-    const diff = total - start;
+    // เทียบกับเงินที่มี = เงินต้น + รายรับเพิ่มระหว่างเดือน (ถ้าเปิดนับไว้)
+    const baseMoney = start + (countExtra ? extraIncome : 0);
+    const diff = total - baseMoney;
     const status = start
-      ? (diff > 0 ? `<span class="exp">เกินเงินต้นเดือน ${fmt(diff)} บาท</span>` : `<span class="inc">อยู่ในเงินต้นเดือน เหลือ ${fmt(-diff)} บาท</span>`)
+      ? (diff > 0 ? `<span class="exp">เกิน${countExtra ? "เงินที่มี" : "เงินต้นเดือน"} ${fmt(diff)} บาท</span>` : `<span class="inc">อยู่ใน${countExtra ? "เงินที่มี" : "เงินต้นเดือน"} เหลือ ${fmt(-diff)} บาท</span>`)
       : `<span class="muted">ยังไม่ได้ใส่เงินต้นเดือน</span>`;
+    const incLine = extraIncome > 0 ? ` + รายรับเพิ่ม ${fmt(extraIncome)} บาท${countExtra ? "" : " (ไม่นับ)"}` : "";
+    const toggle = extraIncome > 0 ? `<button id="incToggle" class="mini">${countExtra ? "นับรายรับเพิ่มในการเทียบงบ: เปิด" : "นับรายรับเพิ่มในการเทียบงบ: ปิด"}</button>` : "";
     $("budgetOverview").innerHTML = `
       <div class="cat"><div class="cat-head"><b>งบรวมทุกหัวข้อ</b><b class="${diff > 0 ? "exp" : ""}">${fmt(total)} บาท</b></div>
-        <div style="margin-top:4px">เงินต้นเดือน ${fmt(start)} บาท · ${status}</div></div>
+        <div style="margin-top:4px">เงินต้นเดือน ${fmt(start)} บาท${incLine} · ${status}</div>
+        ${toggle ? `<div style="margin-top:6px">${toggle}</div>` : ""}</div>
       ${goal.cats.map(c => {
         const subSum = c.subs.reduce((s, x) => s + (x.amount || 0), 0);
         const detail = c.limit
