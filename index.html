@@ -370,7 +370,7 @@ function enforceSub(cat, silent) {
   if (Math.abs(sum - old) < 0.005) return false;
   cat.limit = sum;
   const inp = document.querySelector(`[data-f="limit"][data-cat="${cat.id}"]`);
-  if (inp) inp.value = sum;
+  if (inp) inp.value = (Math.round(sum * 100) / 100).toFixed(2);
   // แจ้งเตือนเฉพาะตอนที่ยอดรายการย่อยไม่ตรงกับงบหลักที่ตั้งไว้
   if (old > 0 && !silent) syncNotice = `หัวข้อ "${cat.name}" ปรับงบจาก ${fmt(old)} เป็น ${fmt(sum)} บาท ตามผลรวมของรายการย่อย`;
   return true;
@@ -664,13 +664,13 @@ function renderSetup() {
       <div class="catbox">
         <div class="row">
           <input data-f="catname" data-cat="${c.id}" value="${escapeHtml(c.name)}" placeholder="ชื่อหมวด">
-          <input type="number" class="small" data-f="limit" data-cat="${c.id}" value="${c.limit || ""}" placeholder="งบ" ${c.subs.length ? "disabled title='คำนวณจากรายการย่อย'" : ""}>
+          <input type="number" class="small" data-f="limit" data-cat="${c.id}" value="${c.limit ? (Math.round(c.limit * 100) / 100).toFixed(2) : ""}" placeholder="งบ" ${c.subs.length ? "disabled title='คำนวณจากรายการย่อย'" : ""}>
           <button class="del" data-delcat="${c.id}">ลบ</button>
         </div>
         ${c.subs.map(s => `
           <div class="subrow">
             <input data-f="subname" data-cat="${c.id}" data-sub="${s.id}" value="${escapeHtml(s.name)}" placeholder="ชื่อรายการ เช่น ค่าไฟ">
-            <input type="number" class="small" data-f="subamt" data-cat="${c.id}" data-sub="${s.id}" value="${s.amount || ""}" placeholder="จำนวน">
+            <input type="number" class="small" data-f="subamt" data-cat="${c.id}" data-sub="${s.id}" value="${s.amount ? (Math.round(s.amount * 100) / 100).toFixed(2) : ""}" placeholder="จำนวน">
             <button class="del" data-delsub="${s.id}" data-cat="${c.id}">${IC.x}</button>
           </div>`).join("")}
         <button class="mini" data-addsub="${c.id}">+ เพิ่มรายการย่อย</button>
