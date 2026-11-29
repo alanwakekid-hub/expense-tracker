@@ -111,6 +111,8 @@ button {
 button:active { transform: scale(.97); opacity: .85; }
 button.secondary { background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--blue); }
 button.del { color: var(--red); background: none; font-weight: 500; padding: 6px 8px; font-size: 14px; }
+button.mv { width: auto; margin: 0; padding: 4px 6px; font-size: 12px; line-height: 1; background: none; color: var(--blue); }
+button.mv:disabled { opacity: .3; }
 button.mini { background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--blue); padding: 8px 12px; font-size: 14px; border-radius: 10px; }
 .muted { color: var(--muted); font-size: 13px; }
 .inc { color: var(--green); font-weight: 600; } .exp { color: var(--red); font-weight: 600; }
@@ -674,12 +676,16 @@ function renderSetup() {
         <div class="row">
           <input data-f="catname" data-cat="${c.id}" value="${escapeHtml(c.name)}" placeholder="ชื่อหมวด">
           <input type="number" class="small" data-f="limit" data-cat="${c.id}" value="${c.limit ? (Math.round(c.limit * 100) / 100).toFixed(2) : ""}" placeholder="งบ" ${c.subs.length ? "disabled title='คำนวณจากรายการย่อย'" : ""}>
+          <button class="mv" data-movecat="${c.id}" data-dir="-1" title="เลื่อนขึ้น" ${work.cats.indexOf(c) === 0 ? "disabled" : ""}>▲</button>
+          <button class="mv" data-movecat="${c.id}" data-dir="1" title="เลื่อนลง" ${work.cats.indexOf(c) === work.cats.length - 1 ? "disabled" : ""}>▼</button>
           <button class="del" data-delcat="${c.id}">ลบ</button>
         </div>
-        ${c.subs.map(s => `
+        ${c.subs.map((s, si) => `
           <div class="subrow">
             <input data-f="subname" data-cat="${c.id}" data-sub="${s.id}" value="${escapeHtml(s.name)}" placeholder="ชื่อรายการ เช่น ค่าไฟ">
             <input type="number" class="small" data-f="subamt" data-cat="${c.id}" data-sub="${s.id}" value="${s.amount ? (Math.round(s.amount * 100) / 100).toFixed(2) : ""}" placeholder="จำนวน">
+            <button class="mv" data-movesub="${s.id}" data-cat="${c.id}" data-dir="-1" title="เลื่อนขึ้น" ${si === 0 ? "disabled" : ""}>▲</button>
+            <button class="mv" data-movesub="${s.id}" data-cat="${c.id}" data-dir="1" title="เลื่อนลง" ${si === c.subs.length - 1 ? "disabled" : ""}>▼</button>
             <button class="del" data-delsub="${s.id}" data-cat="${c.id}">${IC.x}</button>
           </div>`).join("")}
         <button class="mini" data-addsub="${c.id}">+ เพิ่มรายการย่อย</button>
@@ -740,7 +746,22 @@ $("setupBody").addEventListener("change", e => {
 
 $("setupBody").addEventListener("click", e => {
   const t = e.target;
-  if (t.dataset.addsub) {
+  // เลื่อนลำดับหมวด / รายการย่อยขึ้นลง (ลำดับนี้จะถูกบันทึกและแสดงตามนี้)
+  if (t.dataset.movecat || t.dataset.movesub) {
+    const dir = parseInt(t.dataset.dir, 10);
+    const move = (arr, i) => {
+      const j = i + dir;
+      if (j < 0 || j >= arr.length) return;
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    };
+    if (t.dataset.movecat) {
+      move(work.cats, work.cats.findIndex(c => c.id === t.dataset.movecat));
+    } else {
+      const c = work.cats.find(x => x.id === t.dataset.cat);
+      if (c) move(c.subs, c.subs.findIndex(s => s.id === t.dataset.movesub));
+    }
+    renderSetup();
+  } else if (t.dataset.addsub) {
     const c = work.cats.find(x => x.id === t.dataset.addsub);
     if (c) c.subs.push({ id: uid(), name: "", amount: 0 });
     renderSetup();
