@@ -609,14 +609,21 @@ function findSub(note, catName, month) {
   }
   return fallback;
 }
+// ตัวเลือกเช็คลิสต์ของเดือนนั้นเท่านั้น จัดกลุ่มตามหมวด ✓ = จ่ายแล้วในเดือนนั้น
 function subOptions(month, selected) {
-  const subs = allSubs(month);
+  const g = goals[month];
   let html = `<option value="">ไม่ระบุ</option>`;
-  html += subs.map(s => {
-    const paid = items.some(i => i.linkId === s.id);
-    return `<option value="${s.id}" ${s.id === selected ? "selected" : ""}>${paid ? "✓ " : ""}${escapeHtml(s.cat)}: ${escapeHtml(s.name)} (${fmt(s.amount)})</option>`;
-  }).join("");
+  if (g) html += g.cats.filter(c => c.subs.length).map(c =>
+    `<optgroup label="${escapeHtml(c.name)}">` + c.subs.map(s => {
+      const paid = items.some(i => i.linkId === s.id && monthOf(i.date) === month);
+      return `<option value="${s.id}" ${s.id === selected ? "selected" : ""}>${paid ? "✓ " : ""}${escapeHtml(s.name)} (${fmt(s.amount)})</option>`;
+    }).join("") + `</optgroup>`).join("");
   return html;
+}
+// ใช้ linkId เดิมก็ต่อเมื่อรายการนั้นมีอยู่ในงบของเดือนของรายจ่ายนั้น ไม่งั้นจับคู่ใหม่ตามชื่อ
+function resolveLink(linkId, note, cat, month) {
+  if (linkId && allSubs(month).some(s => s.id === linkId)) return linkId;
+  return findSub(note, cat, month);
 }
 
 // จัดรายจ่ายที่บันทึกไว้ในเดือนนั้นให้เข้ากับงบชุดใหม่
@@ -1017,9 +1024,9 @@ $("saveDrafts").addEventListener("click", () => {
   if (!valid.length) { notify("ไม่มีรายการที่มียอดเงิน กรุณากรอกยอดก่อน"); return; }
   valid.forEach(d => items.push({
     id: uid(), t: Date.now(), type: d.type, amount: parseFloat(d.amount),
-    category: (d.type === "expense" && subCategory(d.linkId || findSub(d.note, d.category, monthOf(d.date)), monthOf(d.date))) || d.category,
+    category: (d.type === "expense" && subCategory(resolveLink(d.linkId, d.note, d.category, monthOf(d.date)), monthOf(d.date))) || d.category,
     note: d.note.trim(), date: d.date,
-    linkId: d.type === "expense" ? (d.linkId || findSub(d.note, d.category, monthOf(d.date))) : ""
+    linkId: d.type === "expense" ? resolveLink(d.linkId, d.note, d.category, monthOf(d.date)) : ""
   }));
   saveItems();
   drafts.forEach(d => URL.revokeObjectURL(d.url));
@@ -1050,7 +1057,7 @@ $("form").addEventListener("submit", e => {
   const cat = formCats().includes($("category").value) ? $("category").value : (formCats()[0] || "อื่นๆ");
   const date = $("date").value;
   const type = $("type").value;
-  const linkId = type === "expense" ? ($("linkSub").value || findSub(note, cat, monthOf(date))) : "";
+  const linkId = type === "expense" ? resolveLink($("linkSub").value, note, cat, monthOf(date)) : "";
   items.push({
     id: uid(), t: Date.now(), type,
     amount: parseFloat($("amount").value),
@@ -1204,7 +1211,12 @@ $("list").addEventListener("click", e => {
   saveItems(); renderAll();
 });
 
-$("monthPick").addEventListener("change", () => { editing = false; work = null; $("exportMonth").value = curMonth(); renderAll(); });
+$("monthPick").addEventListener("change", () => {
+  editing = false; work = null; $("exportMonth").value = curMonth();
+  const today = todayStr();
+  $("date").value = today.slice(0, 7) === curMonth() ? today : curMonth() + "-01";
+  renderAll();
+});
 // ถ้าหน้าเปิดค้างข้ามเดือน ให้ขึ้นเดือนใหม่เอง (เฉพาะกรณีที่ยังดูเดือนปัจจุบันอยู่)
 let autoMonth = todayStr().slice(0, 7);
 setInterval(() => {
