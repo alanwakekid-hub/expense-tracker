@@ -552,6 +552,11 @@ function todayStr() {
 }
 function monthOf(dateStr) { return (dateStr || "").slice(0, 7); }
 function curMonth() { return $("monthPick").value; }
+// วันที่เริ่มต้นของฟอร์ม: วันนี้ถ้ากำลังดูเดือนปัจจุบัน ไม่งั้นเป็นวันที่ 1 ของเดือนที่กำลังดู
+function defaultFormDate() {
+  const today = todayStr();
+  return today.slice(0, 7) === curMonth() ? today : curMonth() + "-01";
+}
 function fmt(n) { return Number(n || 0).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function escapeHtml(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function optionsHtml(list, selected) {
@@ -1065,7 +1070,7 @@ $("form").addEventListener("submit", e => {
   });
   saveItems();
   $("form").reset();
-  $("date").value = todayStr();
+  $("date").value = defaultFormDate();
   renderAll();
 });
 
@@ -1213,8 +1218,7 @@ $("list").addEventListener("click", e => {
 
 $("monthPick").addEventListener("change", () => {
   editing = false; work = null; $("exportMonth").value = curMonth();
-  const today = todayStr();
-  $("date").value = today.slice(0, 7) === curMonth() ? today : curMonth() + "-01";
+  $("date").value = defaultFormDate();
   renderAll();
 });
 // ถ้าหน้าเปิดค้างข้ามเดือน ให้ขึ้นเดือนใหม่เอง (เฉพาะกรณีที่ยังดูเดือนปัจจุบันอยู่)
