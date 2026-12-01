@@ -299,6 +299,7 @@ header button.secondary { background: var(--fill); color: var(--text); }
             <option value="expense">รายจ่าย</option>
             <option value="income">รายรับเพิ่มระหว่างเดือน</option>
             <option value="repay">คืนเงินยืม (ไม่นับเข้างบ)</option>
+            <option value="lend">ให้ยืม (ไม่นับเป็นรายจ่าย)</option>
           </select>
         </div>
         <div>
@@ -314,6 +315,10 @@ header button.secondary { background: var(--fill); color: var(--text); }
       <input type="date" id="date" required>
       <label>ติ๊กว่าจ่ายรายการในเช็คลิสต์ (ถ้ามี)</label>
       <select id="linkSub"></select>
+      <div id="loanWrap" style="display:none">
+        <label>คืนให้รายการยืมไหน (ถ้ามี)</label>
+        <select id="loanSel"></select>
+      </div>
       <button type="submit">บันทึก</button>
     </form>
   </div>
@@ -620,6 +625,25 @@ function findSub(note, catName, month) {
     }
   }
   return fallback;
+}
+// รายการให้ยืมที่ยังค้างรับคืนอยู่ (คำนวณจากการคืนทั้งหมดที่ผูกกับรายการนั้น)
+function outstandingLoans() {
+  return items
+    .filter(i => i.type === "lend")
+    .map(l => {
+      const repaid = items.filter(i => i.type === "repay" && i.loanId === l.id).reduce((s, i) => s + i.amount, 0);
+      return { ...l, repaid, remaining: l.amount - repaid };
+    })
+    .filter(l => l.remaining > 0.005)
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+function renderLoanSel() {
+  const isRepay = $("type").value === "repay";
+  $("loanWrap").style.display = isRepay ? "" : "none";
+  if (!isRepay) return;
+  const prev = $("loanSel").value;
+  $("loanSel").innerHTML = `<option value="">ไม่ระบุ</option>` + outstandingLoans().map(l =>
+    `<option value="${l.id}" ${l.id === prev ? "selected" : ""}>${escapeHtml(l.note || l.category)} (${l.date.slice(5)}) ค้าง ${fmt(l.remaining)}</option>`).join("");
 }
 // ตัวเลือกเช็คลิสต์ของเดือนนั้นเท่านั้น จัดกลุ่มตามหมวด ✓ = จ่ายแล้วในเดือนนั้น
 function subOptions(month, selected) {
@@ -1071,10 +1095,16 @@ $("form").addEventListener("submit", e => {
   const date = $("date").value;
   const type = $("type").value;
   const linkId = type === "expense" ? resolveLink($("linkSub").value, note, cat, monthOf(date)) : "";
+  const loanId = type === "repay" ? $("loanSel").value : "";
+  const amountVal = parseFloat($("amount").value);
+  if (loanId) {
+    const loan = outstandingLoans().find(l => l.id === loanId);
+    if (loan && amountVal > loan.remaining + 0.005) notify(`คืนเกินยอดค้าง ${fmt(loan.remaining)} บาท (คืนมา ${fmt(amountVal)}) บันทึกไว้แล้ว`);
+  }
   items.push({
     id: uid(), t: Date.now(), type,
-    amount: parseFloat($("amount").value),
-    category: (linkId && subCategory(linkId, monthOf(date))) || cat, note, date, linkId
+    amount: amountVal,
+    category: (linkId && subCategory(linkId, monthOf(date))) || cat, note, date, linkId, loanId
   });
   saveItems();
   $("form").reset();
@@ -1101,6 +1131,7 @@ function renderAll() {
   const filterSel = $("filterCat").value;
   $("filterCat").innerHTML = `<option value="">ทุกหมวดหมู่</option>` + optionsHtml(allCats(), filterSel);
   $("linkSub").innerHTML = subOptions(monthOf($("date").value), $("linkSub").value);
+  renderLoanSel();
 
   const monthAll = items.filter(i => i.date.startsWith(month));
   const extraIncome = monthAll.filter(i => i.type === "income").reduce((s, i) => s + i.amount, 0);
@@ -1139,6 +1170,12 @@ function renderAll() {
           ${outside.map(i => `<div class="loose-row"><span>${escapeHtml(i.date.slice(5))} ${escapeHtml(i.category)}: ${escapeHtml(i.note || "ไม่มีโน้ต")}</span><span>${fmt(i.amount)}</span></div>`).join("")}
         </div>`
       : "";
+    const loansOpen = outstandingLoans();
+    const loansHtml = loansOpen.length
+      ? `<div class="cat cat-loan"><div class="cat-head"><span>ค้างรับคืน</span><span>${fmt(loansOpen.reduce((t, l) => t + l.remaining, 0))}</span></div>
+          ${loansOpen.map(l => `<div class="loose-row"><span>${l.date.slice(5)} ${escapeHtml(l.note || l.category)} · ให้ยืม ${fmt(l.amount)} คืนแล้ว ${fmt(l.repaid)}</span><span>${fmt(l.remaining)}</span></div>`).join("")}
+        </div>`
+      : "";
     $("catSummary").innerHTML = goal.cats.map(c => {
       const spent = monthAll.filter(i => i.type === "expense" && i.category === c.name).reduce((s, i) => s + i.amount, 0);
       const over = c.limit && spent > c.limit;
@@ -1171,7 +1208,7 @@ function renderAll() {
         ${c.subs.length ? `<div class="muted" style="margin-top:6px">จ่ายแล้ว ${paidCount}/${c.subs.length} รายการ</div>${subsHtml}` : ""}
       </div>`;
     }).join("") || `<p class="muted">ยังไม่มีหมวดในงบเดือนนี้</p>`;
-    $("catSummary").insertAdjacentHTML("beforeend", outsideHtml);
+    $("catSummary").insertAdjacentHTML("beforeend", outsideHtml + loansHtml);
   }
 
   if (!showSetupCard && goal) {
@@ -1236,7 +1273,7 @@ function renderAll() {
         <small>${i.date}</small>
       </div>
       <div style="text-align:right">
-        <b class="${i.type === "expense" ? "exp" : "inc"}">${i.type === "expense" ? "-" : i.type === "repay" ? "↩ " : "+"}${fmt(i.amount)}</b>${i.type === "repay" ? `<br><small class="muted">คืนเงินยืม</small>` : ""}<br>
+        <b class="${i.type === "expense" ? "exp" : i.type === "lend" ? "muted" : "inc"}">${i.type === "expense" ? "-" : i.type === "repay" ? "↩ " : i.type === "lend" ? "⇢ " : "+"}${fmt(i.amount)}</b>${i.type === "repay" || i.type === "lend" ? `<br><small class="muted">${i.type === "lend" ? "ให้ยืม" : "คืนเงินยืม"}</small>` : ""}<br>
         <button class="del" data-id="${i.id}">ลบ</button>
       </div>`;
     $("list").appendChild(div);
