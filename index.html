@@ -296,6 +296,7 @@ header button.secondary { background: var(--fill); color: var(--text); }
           <select id="type">
             <option value="expense">รายจ่าย</option>
             <option value="income">รายรับเพิ่มระหว่างเดือน</option>
+            <option value="repay">คืนเงินยืม (ไม่นับเข้างบ)</option>
           </select>
         </div>
         <div>
@@ -984,6 +985,7 @@ function renderDrafts() {
             <select data-k="type">
               <option value="expense" ${d.type === "expense" ? "selected" : ""}>รายจ่าย</option>
               <option value="income" ${d.type === "income" ? "selected" : ""}>รายรับเพิ่ม</option>
+              <option value="repay" ${d.type === "repay" ? "selected" : ""}>คืนเงินยืม</option>
             </select>
             <input type="number" step="0.01" min="0" data-k="amount" value="${d.amount}" placeholder="ยอดเงิน">
           </div>
@@ -1170,11 +1172,14 @@ function renderAll() {
     const status = start
       ? (diff > 0 ? `<span class="exp">เกิน${countExtra ? "เงินที่มี" : "เงินต้นเดือน"} ${fmt(diff)} บาท</span>` : `<span class="inc">อยู่ใน${countExtra ? "เงินที่มี" : "เงินต้นเดือน"} เหลือ ${fmt(-diff)} บาท</span>`)
       : `<span class="muted">ยังไม่ได้ใส่เงินต้นเดือน</span>`;
+    const repaidSum = monthAll.filter(i => i.type === "repay").reduce((s, i) => s + i.amount, 0);
+    const repayLine = repaidSum > 0 ? `<div class="muted" style="margin-top:4px">คืนเงินยืม ${fmt(repaidSum)} บาท (ไม่นับเข้างบ)</div>` : "";
     const incLine = extraIncome > 0 ? ` + รายรับเพิ่ม ${fmt(extraIncome)} บาท${countExtra ? "" : " (ไม่นับ)"}` : "";
     const toggle = extraIncome > 0 ? `<button id="incToggle" class="mini">${countExtra ? "นับรายรับเพิ่มในการเทียบงบ: เปิด" : "นับรายรับเพิ่มในการเทียบงบ: ปิด"}</button>` : "";
     $("budgetOverview").innerHTML = `
       <div class="cat"><div class="cat-head"><b>งบรวมทุกหัวข้อ</b><b class="${diff > 0 ? "exp" : ""}">${fmt(total)} บาท</b></div>
         <div style="margin-top:4px">เงินต้นเดือน ${fmt(start)} บาท${incLine} · ${status}</div>
+        ${repayLine}
         ${toggle ? `<div style="margin-top:6px">${toggle}</div>` : ""}</div>
       ${goal.cats.map(c => {
         const subSum = c.subs.reduce((s, x) => s + (x.amount || 0), 0);
@@ -1219,7 +1224,7 @@ function renderAll() {
         <small>${i.date}</small>
       </div>
       <div style="text-align:right">
-        <b class="${i.type === "income" ? "inc" : "exp"}">${i.type === "income" ? "+" : "-"}${fmt(i.amount)}</b><br>
+        <b class="${i.type === "expense" ? "exp" : "inc"}">${i.type === "expense" ? "-" : i.type === "repay" ? "↩ " : "+"}${fmt(i.amount)}</b>${i.type === "repay" ? `<br><small class="muted">คืนเงินยืม</small>` : ""}<br>
         <button class="del" data-id="${i.id}">ลบ</button>
       </div>`;
     $("list").appendChild(div);
@@ -1307,6 +1312,14 @@ $("exportBtn").addEventListener("click", async () => {
     blank();
   }
 
+  const repayItems = monthAll.filter(i => i.type === "repay").sort((a, b) => a.date.localeCompare(b.date));
+  if (repayItems.length) {
+    out.push(row("คืนเงินยืม (ไม่นับเข้างบ)"));
+    out.push(row("วันที่", "หมวด", "รายละเอียด", "จำนวนเงิน (บาท)"));
+    repayItems.forEach(i => out.push(row(i.date, i.category, i.note || "", n(i.amount))));
+    out.push(row("รวมคืนเงินยืม", "", "", n(repayItems.reduce((s, i) => s + i.amount, 0))));
+    blank();
+  }
   if (incomeItems.length) {
     out.push(row("รายรับระหว่างเดือน"));
     out.push(row("วันที่", "หมวด", "รายละเอียด", "จำนวนเงิน (บาท)"));
