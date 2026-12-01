@@ -113,6 +113,10 @@ button.secondary { background: color-mix(in srgb, var(--blue) 14%, transparent);
 button.del { color: var(--red); background: none; font-weight: 500; padding: 6px 8px; font-size: 14px; }
 button.mv { width: auto; margin: 0; padding: 4px 6px; font-size: 12px; line-height: 1; background: none; color: var(--blue); }
 button.mv:disabled { opacity: .3; }
+.dup-note { font-size: 12px; padding: 0 0 4px 30px; }
+.loose { margin-top: 8px; padding-top: 6px; border-top: .5px dashed var(--line, #d1d5db); font-size: 13px; }
+.loose-row { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+.loose-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 button.mini { background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--blue); padding: 8px 12px; font-size: 14px; border-radius: 10px; }
 .muted { color: var(--muted); font-size: 13px; }
 .inc { color: var(--green); font-weight: 600; } .exp { color: var(--red); font-weight: 600; }
@@ -1125,20 +1129,33 @@ function renderAll() {
       const paidCount = c.subs.filter(s => monthAll.some(i => i.linkId === s.id)).length;
       const subsHtml = c.subs.map(s => {
         const paid = monthAll.some(i => i.linkId === s.id);
-        const subSpent = monthAll.filter(i => i.linkId === s.id).reduce((t, i) => t + i.amount, 0);
+        const linked = monthAll.filter(i => i.linkId === s.id);
+        const subSpent = linked.reduce((t, i) => t + i.amount, 0);
         const subOver = s.amount > 0 && subSpent > s.amount;
+        // จ่ายหลายรายการในรายการเดียวกัน: แสดงที่มาของยอดให้เห็น
+        const dupHtml = linked.length > 1
+          ? `<div class="muted dup-note">จ่ายจริง ${linked.length} รายการ รวม ${fmt(subSpent)}: ${linked.map(i => `${escapeHtml(i.note || "ไม่มีโน้ต")} ${fmt(i.amount)}`).join(" + ")}</div>`
+          : "";
         return `<div class="subline ${paid ? "done" : ""} ${subOver ? "sub-over" : ""}">
           <span class="check">${paid ? IC.on : IC.off}</span>
           <span>${escapeHtml(s.name)}</span>
-          ${(() => { const sp = monthAll.filter(i => i.linkId === s.id).reduce((t, i) => t + i.amount, 0); return s.amount > 0 && sp > s.amount ? `<span class="sub-warn">เกินงบ ${fmt(sp - s.amount)}</span>` : ""; })()}
+          ${s.amount > 0 && subSpent > s.amount ? `<span class="sub-warn">เกินงบ ${fmt(subSpent - s.amount)}</span>` : ""}
           <span class="amt">${fmt(s.amount)}</span>
-        </div>`;
+        </div>${dupHtml}`;
       }).join("");
+      // รายจ่ายในหมวดนี้ที่ไม่ได้ผูกกับรายการเช็คลิสต์ใด ๆ (มักเป็นตัวที่ทำให้ยอดเกินโดยไม่เห็นในรายการ)
+      const validIds = new Set(c.subs.map(s => s.id));
+      const loose = monthAll.filter(i => i.type === "expense" && i.category === c.name && (!i.linkId || !validIds.has(i.linkId)));
+      const looseSum = loose.reduce((t, i) => t + i.amount, 0);
+      const looseHtml = loose.length
+        ? `<div class="loose"><div class="muted">ไม่ได้ผูกกับรายการเช็คลิสต์ ${loose.length} รายการ รวม ${fmt(looseSum)} บาท</div>${loose.map(i => `<div class="loose-row"><span>${escapeHtml(i.date.slice(5))} ${escapeHtml(i.note || "ไม่มีโน้ต")}</span><span>${fmt(i.amount)}</span></div>`).join("")}</div>`
+        : "";
       return `<div class="cat ${over ? "cat-over" : ""}">
         <div class="cat-head"><span>${escapeHtml(c.name)}</span><span>${c.limit ? fmt(spent) + " / " + fmt(c.limit) : fmt(spent)}</span></div>
         <div style="margin-top:2px">${status}</div>
         ${c.limit ? `<div class="bar"><div class="${over ? "over" : ""}" style="width:${pct}%"></div></div>` : ""}
         ${c.subs.length ? `<div class="muted" style="margin-top:6px">จ่ายแล้ว ${paidCount}/${c.subs.length} รายการ</div>${subsHtml}` : ""}
+        ${looseHtml}
       </div>`;
     }).join("") || `<p class="muted">ยังไม่มีหมวดในงบเดือนนี้</p>`;
   }
