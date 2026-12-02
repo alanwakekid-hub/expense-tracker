@@ -319,7 +319,8 @@ header button.secondary { background: var(--fill); color: var(--text); }
         <label>คืนให้รายการยืมไหน (ถ้ามี)</label>
         <select id="loanSel"></select>
       </div>
-      <button type="submit">บันทึก</button>
+      <button type="submit" id="submitBtn">บันทึก</button>
+      <button type="button" id="cancelEdit" class="secondary" hidden>ยกเลิกการแก้ไข</button>
     </form>
   </div>
 
@@ -365,6 +366,8 @@ const IC = {
   warn: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 3l10 18H2z"/><path d="M12 10v4.5"/><path d="M12 17.5h.01"/></svg>'
 };
 const KEY = "expense-tracker-v5";
+const OUT_PREFIX = "out:"; // ค่าในช่องหมวดที่ขึ้นต้นด้วยนี้ = นอกเหนือจากงบ
+let editingItemId = null; // รายการที่กำลังแก้ไขอยู่ในฟอร์ม (null = เพิ่มใหม่)
 let items = JSON.parse(localStorage.getItem(KEY) || "[]");
 let goals = JSON.parse(localStorage.getItem(KEY + "-goals") || "{}");   // { "2026-11": {income, cats:[{id,name,limit,subs:[{id,name,amount}]}]} }
 let customCats = JSON.parse(localStorage.getItem(KEY + "-cats") || "[]");
@@ -642,7 +645,13 @@ function renderLoanSel() {
   $("loanWrap").style.display = isRepay ? "" : "none";
   if (!isRepay) return;
   const prev = $("loanSel").value;
-  $("loanSel").innerHTML = `<option value="">ไม่ระบุ</option>` + outstandingLoans().map(l =>
+  const list = outstandingLoans();
+  const ed = editingItemId && items.find(x => x.id === editingItemId);
+  if (ed && ed.loanId && !list.some(l => l.id === ed.loanId)) {
+    const own = items.find(x => x.id === ed.loanId);
+    if (own) list.unshift({ ...own, repaid: 0, remaining: 0 });
+  }
+  $("loanSel").innerHTML = `<option value="">ไม่ระบุ</option>` + list.map(l =>
     `<option value="${l.id}" ${l.id === prev ? "selected" : ""}>${escapeHtml(l.note || l.category)} (${l.date.slice(5)}) ค้าง ${fmt(l.remaining)}</option>`).join("");
 }
 // ตัวเลือกเช็คลิสต์ของเดือนนั้นเท่านั้น จัดกลุ่มตามหมวด ✓ = จ่ายแล้วในเดือนนั้น
@@ -1076,39 +1085,95 @@ $("saveDrafts").addEventListener("click", () => {
 
 // ---------- ฟอร์มกรอกเอง ----------
 $("note").addEventListener("input", () => {
-  $("category").value = guessCategory($("note").value);
-  $("linkSub").value = findSub($("note").value, $("category").value, monthOf($("date").value));
+  const prefix = $("category").value.startsWith(OUT_PREFIX) ? OUT_PREFIX : "";
+  const guess = prefix + guessCategory($("note").value);
+  if (!categoryPicked && [...$("category").options].some(o => o.value === guess)) $("category").value = guess;
+  $("linkSub").value = findSub($("note").value, $("category").value.replace(new RegExp("^" + OUT_PREFIX), ""), monthOf($("date").value));
 });
 $("date").addEventListener("change", () => { $("linkSub").innerHTML = subOptions(monthOf($("date").value), ""); });
 
-// รายชื่อหมวดในฟอร์มเพิ่มรายการ: รายจ่ายเฉพาะหัวข้อที่มีงบ
-function formCats() {
+// หมวดหมู่: เลือกจากกลุ่ม "ตามงบที่ตั้งไว้" หรือ "นอกเหนือจากงบที่ตั้งไว้" (ค่าขึ้นต้นด้วย out:)
+function isOutsidePick() {
+  return $("type").value === "expense" && $("category").value.startsWith(OUT_PREFIX);
+}
+function renderModeUI() {
+  $("linkSub").disabled = $("type").value !== "expense" || isOutsidePick();
+}
+function categoryOptionsHtml(selected) {
   const g = goals[curMonth()];
-  if ($("type").value === "expense" && g && g.cats.length) return g.cats.map(c => c.name);
-  return allCats();
+  if ($("type").value !== "expense" || !(g && g.cats.length)) return optionsHtml(allCats(), selected);
+  const budgeted = `<optgroup label="ตามงบที่ตั้งไว้">` + optionsHtml(g.cats.map(c => c.name), selected) + `</optgroup>`;
+  const outsideNames = [...new Set([...allCats(), ...g.cats.map(c => c.name)])];
+  const outsideList = outsideNames.map(c => `<option value="${OUT_PREFIX}${escapeHtml(c)}" ${OUT_PREFIX + c === selected ? "selected" : ""}>${escapeHtml(c)}</option>`).join("");
+  return budgeted + `<optgroup label="นอกเหนือจากงบที่ตั้งไว้">${outsideList}</optgroup>`;
+}
+function setEditMode(on) {
+  $("submitBtn").textContent = on ? "บันทึกการแก้ไข" : "บันทึก";
+  $("cancelEdit").hidden = !on;
 }
 $("type").addEventListener("change", renderAll);
+let categoryPicked = false; // ผู้ใช้เลือกหมวดเองแล้ว ก็ไม่ให้การพิมพ์โน้ตทับ
+$("category").addEventListener("change", () => { categoryPicked = true; renderModeUI(); });
 $("form").addEventListener("submit", e => {
   e.preventDefault();
   const note = $("note").value.trim();
-  const cat = formCats().includes($("category").value) ? $("category").value : (formCats()[0] || "อื่นๆ");
+  const rawCat = $("category").value || "อื่นๆ";
+  const cat = rawCat.replace(new RegExp("^" + OUT_PREFIX), "");
   const date = $("date").value;
   const type = $("type").value;
-  const linkId = type === "expense" ? resolveLink($("linkSub").value, note, cat, monthOf(date)) : "";
+  const outside = type === "expense" && rawCat.startsWith(OUT_PREFIX);
+  const linkId = type === "expense" && !outside ? resolveLink($("linkSub").value, note, cat, monthOf(date)) : "";
   const loanId = type === "repay" ? $("loanSel").value : "";
   const amountVal = parseFloat($("amount").value);
   if (loanId) {
     const loan = outstandingLoans().find(l => l.id === loanId);
     if (loan && amountVal > loan.remaining + 0.005) notify(`คืนเกินยอดค้าง ${fmt(loan.remaining)} บาท (คืนมา ${fmt(amountVal)}) บันทึกไว้แล้ว`);
   }
-  items.push({
-    id: uid(), t: Date.now(), type,
-    amount: amountVal,
-    category: (linkId && subCategory(linkId, monthOf(date))) || cat, note, date, linkId, loanId
-  });
+  const payload = {
+    type, amount: amountVal,
+    category: (linkId && subCategory(linkId, monthOf(date))) || cat, note, date, linkId, loanId, outside
+  };
+  if (editingItemId) {
+    const it = items.find(x => x.id === editingItemId);
+    if (it) Object.assign(it, payload);
+    editingItemId = null;
+  } else {
+    items.push({ id: uid(), t: Date.now(), ...payload });
+  }
   saveItems();
   $("form").reset();
+  categoryPicked = false;
   $("date").value = defaultFormDate();
+  setEditMode(false);
+  renderAll();
+});
+
+// เปิดรายการที่บันทึกไว้กลับมาแก้ในฟอร์มเดียวกัน
+function startEdit(id) {
+  const it = items.find(x => x.id === id);
+  if (!it) return;
+  editingItemId = id;
+  categoryPicked = true;
+  $("type").value = it.type;
+  $("date").value = it.date;
+  $("amount").value = it.amount;
+  $("note").value = it.note || "";
+  renderAll();
+  const catVal = (it.outside && it.type === "expense" ? OUT_PREFIX : "") + it.category;
+  if (![...$("category").options].some(o => o.value === catVal))
+    $("category").insertAdjacentHTML("beforeend", `<option value="${escapeHtml(catVal)}">${escapeHtml(it.category)}</option>`);
+  $("category").value = catVal;
+  $("linkSub").value = it.linkId || "";
+  $("loanSel").value = it.loanId || "";
+  setEditMode(true);
+  $("form").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+$("cancelEdit").addEventListener("click", () => {
+  editingItemId = null;
+  categoryPicked = false;
+  $("form").reset();
+  $("date").value = defaultFormDate();
+  setEditMode(false);
   renderAll();
 });
 
@@ -1127,11 +1192,12 @@ function renderAll() {
   // รายชื่อหมวดและรายการย่อยในฟอร์ม
   const catSel = $("category").value;
   // รายจ่ายให้เลือกเฉพาะหัวข้อที่ตั้งงบไว้เดือนนี้ ส่วนรายรับเลือกได้ทุกหมวด
-  $("category").innerHTML = optionsHtml(formCats(), catSel || formCats()[0] || "อื่นๆ");
+  $("category").innerHTML = categoryOptionsHtml(catSel);
   const filterSel = $("filterCat").value;
   $("filterCat").innerHTML = `<option value="">ทุกหมวดหมู่</option>` + optionsHtml(allCats(), filterSel);
   $("linkSub").innerHTML = subOptions(monthOf($("date").value), $("linkSub").value);
   renderLoanSel();
+  renderModeUI();
 
   const monthAll = items.filter(i => i.date.startsWith(month));
   const extraIncome = monthAll.filter(i => i.type === "income").reduce((s, i) => s + i.amount, 0);
@@ -1157,6 +1223,7 @@ function renderAll() {
     // รายจ่ายนอกงบ: หมวดที่ไม่มีงบเลย หรือหมวดที่มีรายการย่อยแต่รายจ่ายไม่ได้ผูกกับรายการใด
     const outside = monthAll.filter(i => {
       if (i.type !== "expense") return false;
+      if (i.outside) return true;
       const c = goal.cats.find(x => x.name === i.category);
       const hasBudget = c && (c.limit > 0 || c.subs.length > 0);
       if (!hasBudget) return true;
@@ -1269,11 +1336,12 @@ function renderAll() {
     div.className = "item";
     div.innerHTML = `
       <div>
-        <div>${escapeHtml(i.note || i.category)} <span class="tag">${escapeHtml(i.category)}</span></div>
+        <div>${escapeHtml(i.note || i.category)} <span class="tag">${escapeHtml(i.category)}</span>${i.outside ? ` <span class="tag">นอกงบ</span>` : ""}</div>
         <small>${i.date}</small>
       </div>
       <div style="text-align:right">
         <b class="${i.type === "expense" ? "exp" : i.type === "lend" ? "muted" : "inc"}">${i.type === "expense" ? "-" : i.type === "repay" ? "↩ " : i.type === "lend" ? "⇢ " : "+"}${fmt(i.amount)}</b>${i.type === "repay" || i.type === "lend" ? `<br><small class="muted">${i.type === "lend" ? "ให้ยืม" : "คืนเงินยืม"}</small>` : ""}<br>
+        <button class="mini" data-edit="${i.id}">แก้ไข</button>
         <button class="del" data-id="${i.id}">ลบ</button>
       </div>`;
     $("list").appendChild(div);
@@ -1281,6 +1349,7 @@ function renderAll() {
 }
 
 $("list").addEventListener("click", e => {
+  if (e.target.dataset.edit) { startEdit(e.target.dataset.edit); return; }
   const id = e.target.dataset.id;
   if (!id || !okConfirm("ลบรายการนี้?")) return;
   items = items.filter(i => i.id !== id);
